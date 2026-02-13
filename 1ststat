@@ -1,0 +1,105 @@
+import streamlit as st
+import pandas as pd
+import numpy as np
+from scipy import stats
+import io
+
+# --- 1. SESSION STATE SETUP ---
+if 'step' not in st.session_state:
+    st.session_state.step = "diagnosis"
+if 'test_type' not in st.session_state:
+    st.session_state.test_type = None
+
+st.title("🔬 Expert Statistical Consultant")
+
+# --- 2. PHASE 1: DIAGNOSTIC QUESTIONS ---
+if st.session_state.step == "diagnosis":
+    st.header("Step 1: Determine the Right Test")
+    
+    goal = st.selectbox(
+        "What is your primary research goal?",
+        ["Select an option", "Compare groups", "Find relationship/correlation", "Test a single group against a value"]
+    )
+
+    if goal == "Compare groups":
+        groups = st.radio("How many groups are you comparing?", ["2 groups", "3 or more groups"])
+        paired = st.radio("Are the same subjects measured twice? (Paired data)", ["No", "Yes"])
+        
+        if groups == "2 groups":
+            st.session_state.test_type = "Paired T-Test" if paired == "Yes" else "Independent T-Test"
+        else:
+            st.session_state.test_type = "One-Way ANOVA"
+
+    elif goal == "Find relationship/correlation":
+        st.session_state.test_type = "Pearson Correlation"
+
+    if st.session_state.test_type:
+        if st.button("Confirm Test & Get Template"):
+            st.session_state.step = "upload"
+            st.rerun()
+
+# --- 3. PHASE 2: TEMPLATE & UPLOAD ---
+if st.session_state.step == "upload":
+    st.header(f"Step 2: Upload Data for {st.session_state.test_type}")
+    
+    # Generate Template based on test
+    templates = {
+        "Independent T-Test": pd.DataFrame({"Group_A": [10.5, 12.3], "Group_B": [9.8, 11.2]}),
+        "Paired T-Test": pd.DataFrame({"Before": [20, 22], "After": [25, 24]}),
+        "One-Way ANOVA": pd.DataFrame({"Group_1": [5, 6], "Group_2": [8, 7], "Group_3": [4, 5]}),
+        "Pearson Correlation": pd.DataFrame({"Variable_X": [1, 2], "Variable_Y": [10, 20]})
+    }
+    
+    template_df = templates[st.session_state.test_type]
+    csv_buffer = io.StringIO()
+    template_df.to_csv(csv_buffer, index=False)
+    
+    st.download_button(
+        label="📥 Download CSV Template",
+        data=csv_buffer.getvalue(),
+        file_name=f"{st.session_state.test_type.replace(' ', '_')}_Template.csv",
+        mime="text/csv"
+    )
+
+    uploaded_file = st.file_uploader("Upload your completed CSV file", type="csv")
+    
+    if uploaded_file:
+        df = pd.read_csv(uploaded_file)
+        st.write("Data Preview:", df.head())
+        
+        if st.button("Run Analysis"):
+            st.session_state.data = df
+            st.session_state.step = "results"
+            st.rerun()
+
+# --- 4. PHASE 3: ANALYSIS & INFERENCE ---
+if st.session_state.step == "results":
+    st.header("Step 3: Results & Layman Inference")
+    df = st.session_state.data
+    
+    # Perform Analysis
+    try:
+        if st.session_state.test_type == "Independent T-Test":
+            stat, p = stats.ttest_ind(df.iloc[:, 0].dropna(), df.iloc[:, 1].dropna())
+            result_text = f"The groups are {'significantly different' if p < 0.05 else 'not significantly different'}."
+        
+        elif st.session_state.test_type == "Pearson Correlation":
+            r, p = stats.pearsonr(df.iloc[:, 0], df.iloc[:, 1])
+            result_text = f"There is a {'strong' if abs(r) > 0.7 else 'weak'} relationship between the variables."
+
+        # Output to user
+        st.metric("P-Value", round(p, 4))
+        st.subheader("What this means for you:")
+        st.info(result_text)
+        
+        if p < 0.05:
+            st.success("✅ Statistically Significant: The result is unlikely to be due to random chance.")
+        else:
+            st.warning("⚠️ Not Significant: We don't have enough evidence to prove a real difference.")
+
+    except Exception as e:
+        st.error(f"Error in data format: {e}")
+
+    if st.button("Start Over"):
+        st.session_state.clear()
+        st.rerun()
